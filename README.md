@@ -48,6 +48,7 @@ scripts/visualize.py             Plot reference, measurement, and intensity diff
 scripts/visualize_correaltion.py  Plot correlation regions, NCC, and subpixel fitting
 scripts/visualoze_vectors.py     Plot an existing field over its reference image
 scripts/visualize_vectors.py     Plot reference, measurement, and displacement arrows
+scripts/visualize_analysis.py    Compare reference self-check and measurement maps/vectors
 scripts/visualize_quality.py     Plot correlation quality and vector validity
 scripts/validate.py              Validate estimates against known synthetic shifts
 scripts/check_io.py              Verify TIFF/JSON round trips
@@ -185,9 +186,62 @@ Replace the field-path placeholder with the actual output. Window sizes are
 
 ## Export Python plots
 
-These commands use the `PAIR`, `FIELD`, and `OUT` values above. The destination
-folder must exist; PNGs are never overwritten. Omit `--output` or `--output-dir`
-for interactive display in a graphical session.
+These commands use the `PAIR`, `FIELD`, and `OUT` values above. PNGs are never
+overwritten. The comparison tool below creates a new output directory; the other
+plot tools require an existing destination folder. Omit `--output` or
+`--output-dir` for interactive display in a graphical session.
+
+### Reference and measurement analysis in one figure
+
+```bash
+python scripts/visualize_analysis.py "$PAIR/reference" "$PAIR/moving" --limit-px 1 --arrow-scale 40 --stride 3 --title "BOS image pair" --output-dir "$OUT/reference_comparison"
+```
+
+Creates a two-row, four-column `analysis.png`: image, horizontal displacement
+`u`, vertical displacement `v`, and displacement magnitude with vector arrows.
+The top row compares this experiment's reference with itself; the bottom row
+compares the measurement with that same reference. Both use the same correlation
+algorithm, grid, color limits, and arrow magnification. Vector panels use the
+reference image as the coordinate background. Gray cells indicate rejected
+correlations; cells outside the grid have no displacement estimate.
+
+Every image axis is labeled in pixels (`x [px]`, `y [px]`). Displacement colorbars
+and the arrow key are in pixels (`px`); normalized intensity is dimensionless
+(`[1]`). `--limit-px 1` sets both component maps to -1…+1 px and magnitude maps
+to 0…1 px in both rows. Values beyond these limits saturate in the figure;
+the saved fields retain their values. Positive `u` is right and positive `v`
+is down. The arrows show apparent pattern displacement.
+
+The reference self-check is a zero-displacement control, not a measured cold-frame
+noise baseline. The estimator's subpixel parabolic fit can produce small nonzero
+residuals even for identical images; these values are preserved. It also rejects
+textureless or ambiguous reference windows rather than assigning zero to them.
+
+`--output-dir` must name a new directory. It also receives `reference_field.npz`,
+`measurement_field.npz`, and `analysis.json` with input paths, rotation and display
+settings. Omit the option for interactive display. For original sideways raw
+images, add `--rotate-cw 90`; use no additional rotation for `_cw90` pairs.
+
+For example, to regenerate the retained candle capture 03:
+
+```bash
+python scripts/visualize_analysis.py data/raw/heated_f4_5ms_03/reference data/raw/heated_f4_5ms_03/moving --rotate-cw 90 --title "Candle capture 03" --output-dir results/candle_03_reference_comparison
+```
+
+Exports for all six retained image pairs and hairdryer sequence 04, frame 000025,
+are in `results/reference_comparison_2026-12-03/`. Each dataset has its own
+subdirectory. Pair figures use a 1 px display limit; the video example uses 2 px.
+All were computed from the original raw images with a 90-degree clockwise rotation.
+The single-frame hairdryer example also has `hairdryer_f4_5ms_01_limit_2px` and
+`hairdryer_f4_5ms_01_limit_3px` variants. Use the 2 px variant for the same color
+limits as the video example. Only the display limits differ; field values are
+identical. These generated PNG/NPZ/JSON files are local outputs ignored by Git.
+
+To reproduce the 2 px single-frame variant in a new directory:
+
+```bash
+python scripts/visualize_analysis.py data/raw/hairdryer_f4_5ms_01/reference data/raw/hairdryer_f4_5ms_01/moving --rotate-cw 90 --limit-px 2 --title "Hairdryer capture 01" --output-dir results/hairdryer_01_2px_new
+```
 
 ### Reference, measurement, and signed intensity difference
 
@@ -246,8 +300,8 @@ python scripts/visualize_quality.py "$FIELD" --output "$OUT/07_quality.png"
 ```
 
 Shows the NCC maximum, separation from the next distinct peak, and accepted or
-rejected grid cells. The older plot tools export at 300 dpi; the three-panel
-`visualize_vectors.py` tool exports at 200 dpi.
+rejected grid cells. The older plot tools export at 300 dpi; the
+`visualize_vectors.py` and `visualize_analysis.py` tools export at 200 dpi.
 
 ## Record a 10-second BOS video
 
@@ -281,6 +335,18 @@ python scripts/bos_video.py process data/raw/video_new_01 results/video_new_01 -
 ```
 
 Output: `results/video_new_01/bos.mp4`.
+
+The retained candle sequence is `data/raw/video_f4_5ms_01`; the
+`heated_f4_5ms_04` dataset contains a single reference/measurement pair. The candle
+MP4 was regenerated locally on 3 December 2026 as
+`results/video_f4_5ms_01/bos.mp4`. To reproduce it in a new output directory:
+
+```bash
+python scripts/bos_video.py process data/raw/video_f4_5ms_01 results/video_candle_new --rotate-cw 90 --window 40 --component u --limit-px 1 --fps 10
+```
+
+The source has 51 measurements in about 10 seconds (approximately 5.11 fps).
+Exporting at 10 fps holds recorded samples; it does not add new measurements.
 
 | Option | Meaning |
 |---|---|
@@ -360,6 +426,7 @@ slightly. Never overlay an unrotated field on a rotated image.
 python scripts/check_io.py
 python scripts/validate.py
 python scripts/check_correlation.py
+PYTHONPATH=src:scripts MPLBACKEND=Agg python -m unittest discover -s tests
 ```
 
 Expected validation messages include:
