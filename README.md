@@ -1,6 +1,6 @@
 # Background-Oriented Schlieren with an IDS uEye Camera
 
-Image Processing 2 bachelor project: visualize warm-air refractive effects by
+Image Processing 2 project: visualize warm-air refractive effects by
 comparing a dot-pattern reference image with a measurement image. The software
 estimates apparent pattern displacements in pixels. It does not directly measure
 temperature, density, or air velocity.
