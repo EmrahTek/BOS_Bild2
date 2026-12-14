@@ -101,6 +101,8 @@ def main() -> int:
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--noise-std", type=float, default=0.0)
     args = parser.parse_args()
+    if not np.isfinite(args.noise_std) or args.noise_std < 0:
+        parser.error("--noise-std must be finite and non-negative.")
     if args.noise_std and not args.sweep:
         parser.error("--noise-std requires --sweep.")
 

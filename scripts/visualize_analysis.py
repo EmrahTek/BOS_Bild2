@@ -10,7 +10,7 @@ from matplotlib.colors import Normalize
 from matplotlib.patches import Patch
 
 from analyze import to_gray01
-from bos.correlation import estimate_pair
+from bos.correlation import estimate_pair, field_extent
 from bos.io import read_frame
 
 
@@ -62,11 +62,7 @@ def plot_analysis(
         axes[row, 0].set_title(image_titles[row], fontsize=11)
         x, y, u, v = (field[key] for key in ("x_px", "y_px", "u_px", "v_px"))
         valid = field["valid"] & np.isfinite(u) & np.isfinite(v)
-        # Extend grid centres by half a cell; keep the full image coordinates.
-        dx = float(x[0, 1] - x[0, 0]) if x.shape[1] > 1 else step_px
-        dy = float(y[1, 0] - y[0, 0]) if y.shape[0] > 1 else step_px
-        extent = (x.min() - dx / 2, x.max() + dx / 2,
-                  y.max() + dy / 2, y.min() - dy / 2)
+        extent = field_extent(field, step_px)
         for column, component in ((1, u), (2, v)):
             component_plot = axes[row, column].imshow(
                 np.ma.array(component, mask=~valid), cmap=component_cmap,

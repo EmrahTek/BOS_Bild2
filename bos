@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Shortcuts for the sideways IDS uEye camera used in the BOS experiment.
+set -eu
+cd "$(dirname "$0")"
+export PYTHONPATH="$PWD/src:$PWD/scripts"
+python=.venv/bin/python
+
+usage() {
+    echo "  ./bos photo           Capture two images and save analysis.png"
+    echo "  ./bos video           Record 10 seconds and save bos.mp4"
+    echo "  ./bos plot PAIR_DIR   Plot an existing raw image pair"
+    echo "  ./bos mp4 VIDEO_DIR   Process an existing raw sequence"
+    echo "  ./bos check           Run the tests without a camera"
+}
+
+case "${1:-}" in
+    -h|--help|"") usage; exit 0 ;;
+    photo|video|check) [ "$#" -eq 1 ] || { usage; exit 2; } ;;
+    plot|mp4) [ "$#" -eq 2 ] || { usage; exit 2; } ;;
+    *) usage; exit 2 ;;
+esac
+
+if [ ! -x "$python" ]; then
+    echo "Missing .venv/bin/python. See README.md for setup." >&2
+    exit 1
+fi
+
+run="${1}_$(date +%Y%m%d_%H%M%S)"
+raw="data/raw/$run"
+out="results/$run"
+
+case "$1" in
+    photo)
+        "$python" scripts/capture.py "$raw" --heated
+        echo "Generating graph automatically. To repeat later: ./bos plot $raw"
+        ;;
+    video)
+        "$python" scripts/bos_video.py record "$raw" --seconds 10 --fps 5
+        echo "Generating MP4 automatically. To repeat later: ./bos mp4 $raw"
+        ;;
+    plot|mp4)
+        raw=$2
+        ;;
+    check)
+        export MPLBACKEND=Agg
+        "$python" scripts/validate.py
+        "$python" -m unittest discover -s tests
+        exit 0
+        ;;
+esac
+
+case "$1" in
+    photo|plot)
+        "$python" scripts/visualize_analysis.py "$raw/reference" "$raw/moving" \
+            --rotate-cw 90 --limit-px 2 --output-dir "$out"
+        echo "Graph: $out/analysis.png"
+        ;;
+    video|mp4)
+        "$python" scripts/bos_video.py process "$raw" "$out" \
+            --rotate-cw 90 --limit-px 2 --fps 5
+        ;;
+esac

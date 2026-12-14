@@ -130,3 +130,13 @@ def estimate_pair(
 
     field["valid"] = np.isfinite(field["u_px"]) & np.isfinite(field["v_px"])
     return field
+
+
+def field_extent(field, step_px):
+    """Image coordinates of the outer grid edges for imshow (y increases down)."""
+    x, y = field["x_px"], field["y_px"]
+    # A single row or column has no adjacent centre to infer the spacing from.
+    dx = x[0, 1] - x[0, 0] if x.shape[1] > 1 else step_px
+    dy = y[1, 0] - y[0, 0] if y.shape[0] > 1 else step_px
+    return (x.min() - dx / 2, x.max() + dx / 2,
+            y.max() + dy / 2, y.min() - dy / 2)

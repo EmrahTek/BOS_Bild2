@@ -58,3 +58,11 @@ __pycache__/
 /data/raw/
 /data/processed/
 /results/large/
+
+# Local LaTeX build files for the German notes
+/docs/bos_software_de/*.aux
+/docs/bos_software_de/*.fdb_latexmk
+/docs/bos_software_de/*.fls
+/docs/bos_software_de/*.out
+/docs/bos_software_de/*.synctex.gz
+/docs/bos_software_de/*.toc

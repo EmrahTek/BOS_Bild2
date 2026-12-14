@@ -1,4 +1,4 @@
-# RGB8 shape used by the I/O check, matching the tested camera.
+# Historical test dimensions only. No current script reads this file.
 # Capture scripts query the camera instead of using this file.
 camera:
   expected_shape: [1200, 1600, 3]

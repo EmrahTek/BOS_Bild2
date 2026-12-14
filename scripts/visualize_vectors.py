@@ -6,11 +6,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from analyze import to_gray01
-from bos.correlation import estimate_pair
+from bos.correlation import estimate_pair, field_extent
 from bos.io import read_frame
 
 
-def plot_pair(reference, measurement, field, *, arrow_scale=40, stride=3, limit_px=2):
+def plot_pair(reference, measurement, field, *, arrow_scale=40, stride=3, limit_px=2, step_px=20):
     figure, axes = plt.subplots(
         1, 3, figsize=(13, 7), sharex=True, sharey=True, layout="constrained"
     )
@@ -26,13 +26,10 @@ def plot_pair(reference, measurement, field, *, arrow_scale=40, stride=3, limit_
     x, y, u, v = [field[key] for key in ("x_px", "y_px", "u_px", "v_px")]
     valid = field["valid"] & np.isfinite(u) & np.isfinite(v)
     magnitude = np.ma.array(np.hypot(u, v), mask=~valid)
-    # Grid centres are pixel coordinates; extend by half the grid spacing.
-    dx = float(x[0, 1] - x[0, 0]) if x.shape[1] > 1 else 20
-    dy = float(y[1, 0] - y[0, 0]) if y.shape[0] > 1 else 20
     heat = axes[2].imshow(
         magnitude, cmap="Blues", vmin=0, vmax=limit_px, alpha=.65,
         interpolation="nearest", origin="upper",
-        extent=(x.min()-dx/2, x.max()+dx/2, y.max()+dy/2, y.min()-dy/2),
+        extent=field_extent(field, step_px),
     )
     sampled = np.s_[::stride, ::stride]
     good = valid[sampled]
@@ -73,7 +70,10 @@ def main():
         field = estimate_pair(*images,window_px=args.window,step_px=args.window//2)
         if args.output:
             plt.switch_backend('Agg')
-        figure = plot_pair(*images,field,arrow_scale=args.arrow_scale,stride=args.stride,limit_px=args.limit_px)
+        figure = plot_pair(
+            *images, field, arrow_scale=args.arrow_scale, stride=args.stride,
+            limit_px=args.limit_px, step_px=args.window // 2,
+        )
         if args.output:
             with args.output.open('xb') as file:
                 figure.savefig(file,format='png',dpi=200)

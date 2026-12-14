@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from bos.io import read_frame, write_frame
-from bos.correlation import estimate_pair
+from bos.correlation import estimate_pair, field_extent
 from analyze import to_gray01
 from capture import (
     CHANNELS, BITS_PER_PIXEL,
@@ -111,11 +111,11 @@ def record(args):
 
             return captured_at
 
-        input("With the heat source OFF, press Enter for the reference frame...")
+        input("1/2  Heat source OFF. Press Enter for the cold reference...")
         capture("reference")
 
         input(
-            "Turn on the heat source. When the warm-air flow is ready, "
+            "2/2  Turn on the heat source. When the warm-air flow is ready, "
             "press Enter to start recording..."
         )
 
@@ -159,7 +159,7 @@ def record(args):
 
     frames = metadata["frames"]
 
-    print(f"Saved {len(frames)} lossless frames.")
+    print(f"Recording finished. You can switch off the heat source. Saved {len(frames)} frames.")
 
     if len(frames) > 1:
         measured_fps = (
@@ -280,9 +280,13 @@ def process(args):
             vmin=-args.limit_px,
             vmax=args.limit_px,
             interpolation="nearest",
-            extent=(0, reference.shape[1], reference.shape[0], 0),
+            origin="upper", extent=field_extent(field, args.window // 2),
         )
 
+    # The outer image border has no correlation windows. Keep it unmeasured.
+    height, width = reference.shape[:2]
+    axes[1].set_xlim(-0.5, width - 0.5)
+    axes[1].set_ylim(height - 0.5, -0.5)
     axes[1].set_title(f"BOS: {args.component} displacement")
 
     for axis in axes:

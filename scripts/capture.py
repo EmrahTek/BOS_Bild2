@@ -119,14 +119,14 @@ def capture_pair(ueye, exposure_ms: float, gain: int, heated: bool):
         )
 
         moving_prompt = (
-            "When the warm-air flow is ready, press Enter for the heated frame..."
+            "2/2  Turn on the heat source. When the flow is steady, press Enter for the heated image..."
             if heated
-            else "Keep the setup still and press Enter for the second frame..."
+            else "2/2  Keep the heat source OFF and press Enter for the second image..."
         )
 
         frames = []
         for name, prompt in (
-            ("reference", "With the heater off, press Enter for the reference frame..."),
+            ("reference", "1/2  Heat source OFF. Press Enter for the cold reference..."),
             ("moving", moving_prompt),
         ):
             input(prompt)
@@ -184,6 +184,9 @@ def main() -> int:
         frames, actual_exposure_ms = capture_pair(
             ueye, args.exposure_ms, args.gain, args.heated
         )
+
+        if args.heated:
+            print("Capture finished. You can switch off the heat source.")
 
         args.output_dir.mkdir(parents=True, exist_ok=False)
         for name, image, timestamp in frames:
