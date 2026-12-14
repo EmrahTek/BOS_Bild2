@@ -1,0 +1,659 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[ngerman]{babel}
+\usepackage{lmodern,microtype}
+\usepackage[margin=22mm,top=24mm,bottom=23mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array,tabularx,enumitem}
+\usepackage{graphicx,xcolor,tcolorbox,listings,fancyhdr,lastpage,xurl,etoolbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{bosblue}{HTML}{174A67}
+\definecolor{bosteal}{HTML}{087E83}
+\definecolor{boslight}{HTML}{EDF5F7}
+\definecolor{bosgray}{HTML}{53616A}
+\usepackage[colorlinks=true,linkcolor=bosblue,urlcolor=bosteal,citecolor=bosblue,
+  pdftitle={BOS-Software verstehen: Mathematik und Implementierung},
+  pdfauthor={Lernunterlage zum BOS-Projekt von Emrah Tekin}]{hyperref}
+\graphicspath{{figures/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\headheight}{15pt}
+\setlist[itemize]{leftmargin=*,itemsep=3pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=*,itemsep=3pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.12}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\BeforeBeginEnvironment{tabularx}{\par\noindent}
+\AfterEndEnvironment{tabularx}{\par}
+\newcommand{\px}{\,\mathrm{px}}
+\newcommand{\source}[1]{{\small\color{bosgray}\textbf{Codebezug:} #1\par}}
+\newcommand{\speak}[1]{\begin{tcolorbox}[colback=boslight,colframe=bosteal,boxrule=.5pt,title=So kann ich es erklären]#1\end{tcolorbox}}
+\newcommand{\keypoint}[1]{\begin{tcolorbox}[colback=boslight,colframe=bosblue,boxrule=.5pt]#1\end{tcolorbox}}
+\newcommand{\pagechapter}[1]{\clearpage\section{#1}}
+\lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{boslight},frame=single,
+ rulecolor=\color{boslight},breaklines=true,columns=fullflexible,keepspaces=true,
+ showstringspaces=false,aboveskip=7pt,belowskip=7pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{bosgray}BOS-Projekt \textbar\ Software und Mathematik}
+\fancyhead[R]{\small\color{bosgray}03.12.2026}
+\fancyfoot[L]{\small Lernunterlage auf Bachelor-Niveau}
+\fancyfoot[R]{\small \thepage\,/\,\pageref*{LastPage}}
+\renewcommand{\headrulewidth}{.3pt}
+\raggedbottom
+\begin{document}
+\thispagestyle{empty}
+\vspace*{14mm}
+{\Large\color{bosteal}BILDVERARBEITUNG 2}\par
+\vspace{10mm}
+{\Huge\bfseries\color{bosblue}BOS-Software\\[4pt] verstehen}\par
+\vspace{6mm}
+{\Large Mathematische Grundlagen, Implementierung\\und Interpretation der Ergebnisse}\par
+\vspace{10mm}
+{\large Begleitunterlage zum Projekt von Emrah Tekin}\par
+Stand: 3. Dezember 2026\par
+Geprüfte Codebasis: Git-Revision \code{1f66966}
+\vspace{12mm}
+\keypoint{\textbf{Leitfrage:} Wie wird aus einer Referenzaufnahme und einem Messbild ein lokales Verschiebungsfeld in Pixeln?}
+Dieses Dokument erklärt den tatsächlich vorhandenen Python-Code. Es verbindet die physikalische Idee mit den Funktionen, Formeln, gespeicherten Daten und den Aussagen, die sich aus den Ergebnissen ableiten lassen.
+
+Die Reihenfolge führt von der Kameraaufnahme über die normierte Kreuzkorrelation bis zur Subpixel-Schätzung und zum Videoexport. Rechenbeispiele, echte Projektergebnisse und kurze Vortragsformulierungen helfen bei der Vorbereitung einer Bachelor-Präsentation.
+
+\textbf{Zum Lesen:} Zuerst die Abschnitte 1--5 und 8--10 durcharbeiten. Danach die Ergebnisbeispiele und die Videoauswertung lesen. Abschnitt 16 bietet eine Kurzfassung für drei Präsentationsfolien; Abschnitt 17 enthält typische Rückfragen.
+
+\vfill
+{\small\color{bosgray}Die Unterlage wurde mit KI-Unterstützung aus dem lokalen Projektcode und den vorhandenen Versuchsdateien erstellt und technisch gegengeprüft. Sie ist eine Lernhilfe; eine vollständige Kalibrierung oder experimentelle Unsicherheitsanalyse wird damit nicht behauptet.}
+
+\clearpage
+\section*{Wegweiser}
+\tableofcontents
+\vspace{5mm}
+\keypoint{\textbf{Drei Begriffe auseinanderhalten:} Die Software \emph{schätzt} eine Bildverschiebung, \emph{prüft} die Korrelation anhand festgelegter Kriterien und \emph{zeigt} das Ergebnis mit einer frei wählbaren Skala. Diese drei Aufgaben haben unterschiedliche Parameter.}
+
+\pagechapter{Aufgabe, Systemübersicht und Messgröße}
+\source{\code{scripts/capture.py}, \code{scripts/analyze.py}, \code{src/bos/correlation.py}, \code{scripts/visualize_analysis.py}.}
+\subsection*{Was liefert die Software?}
+Der Hintergrund ist ein gedrucktes Punktmuster. Eine Kaltreferenz $R$ und ein späteres Messbild $M$ zeigen denselben Hintergrund. Lokale Musterstrukturen können im Messbild scheinbar verschoben erscheinen. Das Programm schätzt diese Verschiebung an regelmäßig angeordneten Auswertepositionen:
+\begin{equation}
+ \mathbf d(x,y)=\begin{pmatrix}u(x,y)\\v(x,y)\end{pmatrix},\qquad
+ |\mathbf d|=\sqrt{u^2+v^2}.
+\end{equation}
+$x,y$ sind Positionen im Bild; $u,v$ sind Verschiebungen. Alle vier Größen werden in Bildpixeln angegeben. $u>0$ zeigt nach rechts, $v>0$ nach unten. Der Betrag ist immer nichtnegativ.
+
+\begin{center}
+\begin{tikzpicture}[node distance=5mm,box/.style={draw=bosblue,fill=boslight,rounded corners,text width=42mm,align=center,minimum height=10mm},>=Latex]
+\node[box](a){Kameraaufnahme\\TIFF + Metadaten};
+\node[box,below=of a](b){Vorverarbeitung\\Rotation + Grauwert};
+\node[box,right=12mm of b](c){BOS-Schätzung\\ZNCC + Subpixel};
+\node[box,above=of c](d){Ergebnis\\NPZ + Grafik / Video};
+\draw[->,thick](a)--(b);\draw[->,thick](b)--(c);\draw[->,thick](c)--(d);
+\end{tikzpicture}
+\end{center}
+\subsection*{Die physikalische Verbindung}
+Brechungsindexgradienten quer zum Lichtweg lenken Licht ab. Im vereinfachten paraxialen BOS-Modell mit kleinen Ablenkwinkeln gilt [L1]:
+\begin{equation}
+ \varepsilon_X\simeq\frac{1}{n_0}\int\frac{\partial n}{\partial X}\,\mathrm dz,
+ \qquad \Delta x_\mathrm{Sensor}\simeq M_B Z_D\varepsilon_X.
+\end{equation}
+$X$ und $z$ sind physikalische Ortskoordinaten quer bzw. entlang des Lichtwegs; $x,y$ bleiben Bildkoordinaten in Pixeln. $n_0$ ist der Referenzbrechungsindex, $M_B$ die Hintergrundvergrößerung und $Z_D$ der effektive Abstand zwischen lokalisierter Messregion und Hintergrund. Die Sensorverschiebung hat eine Längeneinheit; zur Umrechnung in Pixel wäre der Sensorpixelabstand nötig. Der Code bestimmt $u,v$ direkt aus den Bildern und führt diese optische Rückrechnung nicht aus.
+\keypoint{BOS liefert hier eine scheinbare \textbf{Hintergrundverschiebung}. $u$ und $v$ sind keine Luftgeschwindigkeiten. Temperatur, Dichte und räumliche Strömungsgeschwindigkeit werden im Projekt nicht rekonstruiert.}
+
+\pagechapter{Kameraanbindung, Aufnahme und sichere Bilddaten}
+\source{\code{configure_camera()}, \code{get_image_size()}, \code{capture_pair()} in \code{scripts/capture.py}; \code{write_frame()} und \code{read_frame()} in \code{src/bos/io.py}.}
+\subsection*{Der Ablauf einer Paaraufnahme}
+\begin{enumerate}
+\item Kamera über \code{pyueye} öffnen; Bildfläche und Speicherbedarf vom Treiber abfragen.
+\item Automatische Belichtung und Verstärkung deaktivieren, Belichtungszeit und Gain setzen. RGB8 wird als Speicherformat angefordert.
+\item Nach manueller Bestätigung die Referenz aufnehmen; danach Wärmequelle manuell einschalten und die Messaufnahme bestätigen.
+\item Den Treiberpuffer kopieren, die Kamera schließen und das vollständige Paar speichern.
+\end{enumerate}
+\code{--heated} verändert die Eingabeaufforderung und die Kennzeichnung des Versuchs. Die Software schaltet weder Kerze noch Föhn ein. Beim Paarskript werden beide Bilder erst nach der abgeschlossenen Paaraufnahme gespeichert.
+
+\subsection*{Warum ist der Speicheraufbau wichtig?}
+RGB8 benötigt drei Bytes pro Pixel. Der Treiber kann jedoch am Zeilenende zusätzliche Füllbytes vorsehen. Mit der tatsächlichen Zeilenlänge $p_\mathrm{row}$, der Bildbreite $B$ und Bildhöhe $H$ wird zunächst auf $H\times p_\mathrm{row}$ umgeformt. Nur die ersten $3B$ Bytes jeder Zeile gehören zum Bild. Anschließend entsteht ein Array der Form $(H,B,3)$.
+
+\code{copy=True} verhindert, dass ein später wiederverwendeter Kamerapuffer die bereits übernommenen Bilddaten verändert. Drei gespeicherte Kanäle beweisen dabei keine echte Farbmessung: Auch eine Monochromkamera kann RGB8 ausgeben.
+
+\subsection*{Welche Informationen bleiben erhalten?}
+\begin{tabularx}{\linewidth}{lY}
+\toprule
+Datei & Inhalt\\\midrule
+\code{frame.tif} & Unkomprimiertes RGB8-Bild, unveränderte gespeicherte Pixelwerte.\\
+\code{frame.json} & Bildform, Datentyp, Pixelformat, Kanalreihenfolge, Quelle, UTC-Hostzeitstempel.\\
+\code{camera.json} & Angeforderte und gemeldete Belichtung, angeforderter Gain, Versuchstyp.\\\bottomrule
+\end{tabularx}
+\code{read_frame()} kontrolliert TIFF-Format und JSON-Angaben gemeinsam. Falsche Bildform oder Kanalreihenfolge führen zu einem Fehler.
+
+\keypoint{Belegte Versuchseinstellungen: Rohbilder $1600\times1200\px$, Belichtung etwa $5\,\mathrm{ms}$, Gain 0 und manuell eingestellte Blende f/4. Gamma und Blacklevel werden nicht explizit im Skript gesetzt. Der genaue Kameratyp und der Sensorpixelabstand sind in den Unterlagen widersprüchlich. Das Muster wurde für 90 cm ausgelegt; tatsächlich wurde laut Nutzer bei etwa 47 cm Kamera--Hintergrund-Abstand gemessen.}
+
+\pagechapter{Vorverarbeitung und Bildkoordinaten}
+\source{\code{to_gray01()} in \code{scripts/analyze.py}; \code{rotate_pair()} in \code{scripts/rotate_pair.py}; Rotationen in den Visualisierungs- und Videoskripten.}
+\subsection*{Grauwertbildung und feste Skalierung}
+Die Funktion \code{to_gray01()} berechnet aus RGB8-Werten:
+\begin{equation}
+ I(x,y)=\operatorname{clip}\!\left(
+ \frac{0{,}299\,R_8(x,y)+0{,}587\,G_8(x,y)+0{,}114\,B_8(x,y)}{255},\,0,\,1\right).
+\end{equation}
+Hier bezeichnet $R_8$ den roten Kanal und nicht das Referenzbild. Das Ergebnis ist dimensionslos. Es handelt sich um eine feste Skalierung durch 255, \textbf{keine bildweise Min-Max-Normierung}. Es gibt an dieser Stelle keinen Histogrammausgleich, keine Bewegungsregistrierung und keine Glättung.
+
+\subsection*{Drehung der seitlich montierten Kamera}
+Eine Drehung um $90^\circ$ im Uhrzeigersinn wird durch \code{np.rot90(image, k=-1)} ausgeführt. Dabei werden Arraypositionen umgeordnet; es erfolgt keine räumliche Interpolation. Aus Breite $B=1600$ und Höhe $H=1200$ werden Breite $1200$ und Höhe $1600$.
+
+Für nullbasierte Pixelkoordinaten eines bereits bestehenden Bildpunkts gilt:
+\begin{equation}
+ x'=H-1-y,\qquad y'=x.
+\end{equation}
+Ein bereits vorhandener Verschiebungsvektor würde sich geometrisch transformieren zu
+\begin{equation}
+ u'=-v,\qquad v'=u.
+\end{equation}
+Im üblichen Ablauf werden stattdessen beide Bilder zuerst gedreht und danach neu ausgewertet. Deshalb können sich Rasterpositionen und einzelne Schätzwerte gegenüber einer nachträglichen Vektordrehung geringfügig unterscheiden.
+
+\subsection*{Vorzeichen und Arrayindizes}
+\begin{tabularx}{\linewidth}{lY}
+\toprule
+Schreibweise & Bedeutung\\\midrule
+\code{image[row, column]} & Zugriff in der Reihenfolge $(y,x)$.\\
+$(x,y)$ & Darstellung in Bildkoordinaten: rechts und nach unten positiv.\\
+$(u,v)=(+1,-0{,}5)\px$ & Hintergrund erscheint einen Pixel weiter rechts und einen halben Pixel weiter oben.\\\bottomrule
+\end{tabularx}
+\keypoint{Originalbilder genau einmal drehen. Ein Feld aus ungedrehten Bildern darf nicht direkt über ein gedrehtes Bild gelegt werden. Bereits vorhandene \code{_cw90}-Bildpaare benötigen keine weitere $90^\circ$-Drehung.}
+\speak{Ich gleiche zuerst die Bildorientierung an und wandle beide Bilder mit derselben festen Vorschrift in Graustufen um. Danach beziehen sich alle Verschiebungen auf dasselbe Bildkoordinatensystem.}
+
+\pagechapter{Raster, Referenzfenster und Suchbereich}
+\source{\code{estimate_pair()} in \code{src/bos/correlation.py}.}
+\begin{tabularx}{\linewidth}{lclY}
+\toprule
+Parameter & Symbol & Wert & Bedeutung\\\midrule
+Fensterkante & $L$ & $40\px$ & Lokales Referenzmuster.\\
+Rasterabstand & $s$ & $20\px$ & Abstand benachbarter Auswertepositionen.\\
+Suchradius & $r$ & $4\px$ & Geprüfte ganzzahlige Verschiebungen je Achse.\\\bottomrule
+\end{tabularx}
+\begin{equation}
+ L_\mathrm{Suche}=L+2r=48,\qquad
+ K=L_\mathrm{Suche}-L+1=2r+1=9.
+\end{equation}
+Eine $40\times40$-Vorlage passt an neun Positionen je Achse in das $48\times48$-Suchbild. Daraus entstehen $9\times9=81$ Korrelationswerte. Der Suchbereich ist ein \emph{Ausschnitt aus dem Messbild}; die Korrelationskarte ist ein Raster möglicher \emph{Verschiebungen}.
+
+\begin{center}\includegraphics[width=\linewidth]{window_search.pdf}\end{center}
+\subsection*{Wie entstehen 4524 Auswertepositionen?}
+Für Bildhöhe $H$ und Bildbreite $B$ gilt:
+\begin{equation}
+ N_y=1+\left\lfloor\frac{H-L-2r}{s}\right\rfloor,\qquad
+ N_x=1+\left\lfloor\frac{B-L-2r}{s}\right\rfloor.
+\end{equation}
+Im gedrehten Bild mit $H=1600$, $B=1200$ ergeben sich $N_y=78$ und $N_x=58$, also $4524$ Fenster. Der Suchrand bleibt frei. Fensteranfänge sind $t=r+is$, $\ell=r+js$; ihre Mittelpunkte liegen bei
+\begin{equation}
+ (x_c,y_c)=\left(\ell+\frac{L-1}{2},\ t+\frac{L-1}{2}\right).
+\end{equation}
+Der erste Mittelpunkt ist $(23{,}5,23{,}5)\px$. Halbzahlige Mittelpunkte sind bei geraden Fenstergrößen korrekt.
+\keypoint{Der Rasterabstand ist nicht die vollständige räumliche Auflösung. Jedes Ergebnis fasst ein $40\times40$-Fenster zusammen; benachbarte Fenster überlappen zur Hälfte. Die BOS-Karte ist keine unabhängige Messung an jedem Sensorpixel.}
+
+\pagechapter{ZNCC: Welche Muster passen zusammen?}
+\source{\code{_ncc_scores()} in \code{src/bos/correlation.py}.}
+Die Vorlage $T$ enthält $N=L^2$ Grauwerte. $S_q$ bezeichnet den gleich großen Kandidatenausschnitt an der Suchposition $q=(q_y,q_x)$. Die lokalen Mittelwerte sind
+\begin{equation}
+ \overline T=\frac{1}{N}\sum_{i,j}T_{ij},\qquad
+ \overline S_q=\frac{1}{N}\sum_{i,j}S_{q,ij}.
+\end{equation}
+Mit den zentrierten Energien
+\begin{equation}
+ E_T=\sum_{i,j}(T_{ij}-\overline T)^2,\qquad
+ E_S(q)=\sum_{i,j}(S_{q,ij}-\overline S_q)^2
+\end{equation}
+lautet die mittelwertbereinigte normierte Kreuzkorrelation:
+\begin{equation}
+ \boxed{C(q)=\frac{\sum_{i,j}(T_{ij}-\overline T)(S_{q,ij}-\overline S_q)}
+ {\sqrt{E_T E_S(q)}}.}
+\end{equation}
+\textbf{Interpretation:} Bei ausreichender Textur liegt $C$ zwischen $-1$ und $+1$. $C\approx1$ bedeutet eine starke Übereinstimmung der Grauwertstruktur, $C\approx-1$ eine gegenläufige Struktur. $C\approx0$ bedeutet geringe lineare Ähnlichkeit; es ist keine allgemeine statistische Unabhängigkeitsgarantie.
+
+\subsection*{Warum Mittelwert und Normierung?}
+Das Abziehen der Mittelwerte entfernt einen gleichmäßigen Helligkeitsoffset innerhalb des Fensters. Die Division durch die Energien macht das Maß unempfindlich gegenüber einer positiven linearen Kontrastskalierung. Im idealen Fall
+\begin{equation}
+ S_q=aT+b,\qquad a>0
+ \quad\Longrightarrow\quad C(q)=1.
+\end{equation}
+Bei $a<0$ wäre das Muster invertiert und $C=-1$. Die Aussage setzt endliche, nichtkonstante Daten voraus. Clipping, Sättigung, räumlich veränderliche Beleuchtung, Unschärfe und Musterverformung werden durch ZNCC nicht automatisch behoben.
+
+\subsection*{Vom Maximum zur ganzzahligen Verschiebung}
+Die Indizes des größten Korrelationswerts seien $(q_y^*,q_x^*)$. Da die Karte bei $-r$ beginnt, gilt
+\begin{equation}
+ u_\mathrm{int}=q_x^*-r,\qquad v_\mathrm{int}=q_y^*-r.
+\end{equation}
+Bei $r=4$ steht Kartenindex 4 für null Pixel, Index 5 für $+1\px$ und Index 3 für $-1\px$. Zeilenindex und Spaltenindex dürfen dabei nicht vertauscht werden.
+\speak{Wir suchen die Position, an der die lokalen Grauwertstrukturen am besten übereinstimmen. ZNCC berücksichtigt dabei die lokale Helligkeit und den Kontrast. Die Lage des Maximums liefert zuerst eine Verschiebung in ganzen Pixeln.}
+
+\pagechapter{Effiziente Berechnung: Integralsummen und FFT}
+\source{\code{_box_sums()} und \code{_ncc_scores()} in \code{src/bos/correlation.py}.}
+\subsection*{Warum wird im Code nur die Vorlage zentriert?}
+Für $T'=T-\overline T$ gilt $\sum T'=0$. Daher ist
+\begin{equation}
+ \sum T'(S_q-\overline S_q)=\sum T'S_q-\overline S_q\underbrace{\sum T'}_{0}=\sum T'S_q.
+\end{equation}
+Die fehlende explizite Mittelwertsubtraktion im Kandidaten ist somit mathematisch berücksichtigt. Der Zähler aller Kandidaten wird gemeinsam berechnet:
+\begin{lstlisting}[language=Python]
+centered = template - template.mean()
+numerator = correlate(search, centered,
+                      mode="valid", method="fft")
+\end{lstlisting}
+SciPy unterstützt hier die Kreuzkorrelation durch eine FFT. Dies ist keine Phasenkorrelation. \code{mode="valid"} liefert nur Positionen, an denen die ganze Vorlage in das Suchbild passt. Es wird im Ergebnis keine periodische Bildfortsetzung als Suchbereich verwendet.
+
+\subsection*{Lokale Summen mit vier Zugriffen}
+Für ein Suchbild $I$ wird das am Rand mit null ergänzte Integralbild definiert als
+\begin{equation}
+ A(y,x)=\sum_{i<y,\,j<x}I(i,j).
+\end{equation}
+Die Summe eines $L\times L$-Fensters mit Beginn $(y,x)$ ergibt sich aus vier Werten:
+\begin{align}
+ B_L(y,x)={}&A(y+L,x+L)-A(y,x+L)\notag\\
+ &-A(y+L,x)+A(y,x).
+\end{align}
+\code{_box_sums()} führt dies für $I$ und $I^2$ aus. Daraus folgt die Kandidatenenergie:
+\begin{equation}
+ E_S(q)=\sum S_q^2-\frac{(\sum S_q)^2}{N}.
+\end{equation}
+Es müssen also nicht für jeden Kandidaten Mittelwert und Energie vollständig neu aufsummiert werden. Kleine negative Energien aus Rundungsfehlern werden auf null begrenzt.
+
+\subsection*{Numerische Schutzmaßnahmen}
+Die eigentliche Korrelation rechnet mit \code{float64}. Texturarme Kandidaten erhalten zunächst $-\infty$ statt eines brauchbaren Scores. Nur ausreichende Energien erlauben die Division. Endliche Scores werden abschließend numerisch auf $[-1,1]$ begrenzt.
+\keypoint{Die Effizienzmethoden ändern das Ähnlichkeitsmaß nicht: Im Code wird dieselbe ZNCC berechnet wie in der ausgeschriebenen Formel. Die äußere Schleife über die Auswertefenster bleibt vorhanden. Eine Echtzeitfähigkeit wird dadurch nicht garantiert.}
+
+\pagechapter{Qualitätsprüfung: Wann wird ein Vektor akzeptiert?}
+\source{Konstanten \code{MIN_STD}, \code{MIN_PEAK}, \code{MIN_PEAK_MARGIN}; Funktionen \code{_ncc_scores()} und \code{_estimate_window()}.}
+\begin{tabularx}{\linewidth}{lY}
+\toprule
+Prüfung & Kriterium der Implementierung\\\midrule
+Lokale Textur & Standardabweichung $\sigma\ge0{,}01$ für Vorlage und Kandidat auf der Intensitätsskala $[0,1]$.\\
+Endliches Maximum & Ein auswertbarer Korrelationswert muss existieren.\\
+Suchrand & $0<q_x^*,q_y^*<2r$; Maxima direkt am Kartenrand werden verworfen.\\
+Peakhöhe & $C_\mathrm{max}\ge0{,}60$.\\
+Peakabstand & Falls ein endlicher separater Nebenpeak existiert: $C_\mathrm{max}-C_2\ge0{,}03$.\\
+Subpixel-Fit & Endliche, nach unten gekrümmte Profile; beide Offsets müssen im Bereich $[-0{,}5,+0{,}5]$ liegen.\\\bottomrule
+\end{tabularx}
+\subsection*{Texturprüfung über die Energie}
+Da $E=N\sigma^2$ gilt, setzt die Software die Mindestenergie auf
+\begin{equation}
+ E_\mathrm{min}=N(0{,}01)^2=1600\cdot0{,}0001=0{,}16.
+\end{equation}
+Ein fast einfarbiges Fenster enthält zu wenig Information, um eine Verschiebung sicher zuzuordnen. Division durch sehr kleine Energien würde außerdem numerische Probleme verstärken.
+
+\subsection*{Was bedeutet \code{peak_margin} genau?}
+Ein $3\times3$-Maximumfilter findet lokale Peaks. Die unmittelbare $3\times3$-Nachbarschaft des Hauptmaximums wird ausgeschlossen. $C_2$ ist der höchste verbleibende endliche lokale Peak. Der Abstand ist \textbf{keine Peakratio} und nicht die Differenz zu irgendeinem zweitgrößten Nachbarwert.
+
+Wenn kein endlicher Nebenpeak existiert, wird \code{peak_margin=NaN} gespeichert und der Abstandstest übersprungen. Ein fehlender Peakabstand allein macht den Vektor somit nicht ungültig.
+
+\subsection*{Suchbereich und Gültigkeit unterscheiden}
+Die Kandidaten reichen von $-4$ bis $+4\px$. Peaks auf diesen äußeren Positionen werden aber abgelehnt, weil für einen symmetrischen Drei-Punkt-Fit ein Nachbar fehlt und die wahre Lage außerhalb des Suchbereichs liegen könnte. Der Suchradius ist folglich kein vollständig akzeptierter Messbereich.
+\keypoint{Am Ende gilt \code{valid = isfinite(u) & isfinite(v)}. Ein gültiger Vektor erfüllt die Rechen- und Korrelationskriterien. Daraus folgt weder eine bekannte Fehlergrenze noch der Nachweis, dass die Ursache ausschließlich thermisch ist.}
+
+\pagechapter{Subpixel-Schätzung: Herleitung und Rechenbeispiel}
+\source{\code{_subpixel_offset()} und \code{_estimate_window()} in \code{src/bos/correlation.py}.}
+Die ganzzahlige Peakposition wird entlang jeder Achse separat verfeinert. Drei Scores $c_-,c_0,c_+$ an den relativen Positionen $-1,0,+1$ definieren die Parabel
+\begin{equation}
+ p(\delta)=a\delta^2+b\delta+c_0,\quad
+ a=\frac{c_--2c_0+c_+}{2},\quad b=\frac{c_+-c_-}{2}.
+\end{equation}
+Aus $p'(\delta)=2a\delta+b=0$ folgt die Scheitelposition
+\begin{equation}
+ \boxed{\delta=\frac12\frac{c_--c_+}{c_--2c_0+c_+}.}
+\end{equation}
+Die Krümmung $c_--2c_0+c_+$ muss kleiner als $-10^{-12}$ sein. Außerdem verlangt der Code $|\delta|\le0{,}5$ und endliche Eingangswerte. Ein fehlgeschlagener Fit wird nicht als null Pixel ausgegeben.
+
+\begin{center}\includegraphics[width=\linewidth]{subpixel.pdf}\end{center}
+\textbf{Didaktisches Beispiel, keine reale Messung:} Der Kartenpeak liegt bei $(q_y^*,q_x^*)=(4,5)$ mit $r=4$. Damit ist $(u_\mathrm{int},v_\mathrm{int})=(1,0)\px$. Aus den horizontalen Scores $(0{,}80;0{,}95;0{,}90)$ folgt $\delta_x=+0{,}25$. Die vertikalen Scores $(0{,}89;0{,}95;0{,}81)$ liefern $\delta_y=-0{,}20$.
+\begin{equation}
+ u=1+0{,}25=1{,}25\px,\quad v=0-0{,}20=-0{,}20\px,\quad
+ |\mathbf d|\approx1{,}266\px.
+\end{equation}
+Die Textur- und Peakkriterien seien ebenfalls erfüllt. Bei einem separaten Nebenpeak $C_2=0{,}75$ wäre der Peakabstand $0{,}20$ und damit ausreichend.
+\keypoint{Subpixel-Schätzung bedeutet, die Lage zwischen diskreten Korrelationswerten zu schätzen. Sie erzeugt keine zusätzlichen Kamerapixel und garantiert keine entsprechende physikalische Genauigkeit. Die beiden axialen Parabeln sind kein vollständiger zweidimensionaler Oberflächenfit.}
+
+\pagechapter{Ergebnisfelder, Gültigkeit und Darstellungsparameter}
+\source{\code{scripts/analyze.py}; \code{estimate_fields()} und \code{plot_analysis()} in \code{scripts/visualize_analysis.py}.}
+Ein Feld wird komprimiert als NumPy-Archiv \code{.npz} gespeichert. Die Komprimierung verändert die Zahlenwerte nicht. Im gedrehten Realbild haben die Rasterarrays die Form $(78,58)$.
+\begin{tabularx}{\linewidth}{lYl}
+\toprule
+Array & Bedeutung & Einheit\\\midrule
+\code{x_px}, \code{y_px} & Mittelpunkte der Auswertefenster im Referenzbild. & px\\
+\code{u_px}, \code{v_px} & Horizontale und vertikale Musterverschiebung. & px\\
+\code{magnitude_px} & $\sqrt{u^2+v^2}$, von aufrufenden Skripten ergänzt. & px\\
+\code{ncc_peak} & Höchster diskreter Korrelationswert. & 1\\
+\code{peak_margin} & Abstand zum separaten Nebenmaximum, falls vorhanden. & 1\\
+\code{valid} & Boolesche Maske akzeptierter Vektoren. & --\\
+\code{time_s} & Relative Aufnahmezeit in Video-Feldern. & s\\\bottomrule
+\end{tabularx}
+Die Kernfunktion \code{estimate_pair()} erzeugt Koordinaten, Komponenten, Korrelationswerte und Maske. Betrag und Videozeit werden anschließend ergänzt. Die gespeicherte Peakhöhe ist der \emph{diskret berechnete} Maximalwert; sie ist nicht der Scheitelwert der angepassten Parabel.
+
+\subsection*{Warum NaN statt null?}
+Null bedeutet eine geschätzte Verschiebung von null Pixeln. \code{NaN} bedeutet dagegen, dass an dieser Stelle kein akzeptiertes Ergebnis vorliegt. Ein Mittelwert über gültige Vektoren muss deshalb mit der Maske oder gezielt mit NaN-tauglichen Funktionen gebildet werden. Fehlende Werte durch null zu ersetzen, würde eine Auswertung systematisch verfälschen.
+
+\subsection*{Messwert und Darstellung getrennt betrachten}
+\begin{tabularx}{\linewidth}{lY}
+\toprule
+Option & Was sie verändert\\\midrule
+\code{--window 40} & Schätzung: Fensterkante $L$ und in den Skripten auch den Rasterabstand $s=L/2$.\\
+\code{--limit-px 2} & Anzeige: $u,v\in[-2,2]\px$, Betragsskala $[0,2]\px$.\\
+\code{--arrow-scale 40} & Anzeige: Pfeillängen werden gegenüber der Bildkoordinate 40-fach vergrößert.\\
+\code{--stride 3} & Anzeige: jede dritte Rasterzeile \emph{und} jede dritte Rasterspalte.\\\bottomrule
+\end{tabularx}
+Werte außerhalb einer Farbskala erscheinen gesättigt; in der NPZ-Datei bleiben sie erhalten. Ein 2-px-Farblimit behauptet keine überall gemessene 2-px-Verschiebung. Die Pfeillegende wird mit derselben Vergrößerung wie die Feldpfeile gezeichnet.
+\speak{Das Ergebnisfeld enthält die Zahlenwerte und ihre Gültigkeit. Farbgrenzen und Pfeilvergrößerung beeinflussen nur, wie ich diese Werte sichtbar mache.}
+
+\pagechapter{Validierung mit bekannten synthetischen Verschiebungen}
+\source{\code{make_pair()} in \code{src/bos/synthetic.py}; \code{score_known_shift()} in \code{src/bos/metrics.py}; \code{quick_check()} in \code{scripts/validate.py}.}
+\subsection*{Was wird kontrolliert?}
+Ein synthetisches Punktemuster wird mit einer vorgegebenen Verschiebung $(u_0,v_0)$ erzeugt. Der Standardgenerator arbeitet mit achtfacher räumlicher Überabtastung, gaußförmigen Punkten, Verschiebung auf dem feinen Raster und anschließender Blockmittelung. Die Methode modelliert Bildtranslationen, nicht die vollständige optische Wirkung eines warmen Luftvolumens.
+
+Über die Menge $V$ der gültigen Fenster mit $N_v=|V|$ werden Komponentenfehler und Bias berechnet:
+\begin{equation}
+ e_{u,i}=u_i-u_0,\quad e_{v,i}=v_i-v_0,\quad
+ b_u=\frac1{N_v}\sum_{i\in V}e_{u,i},\quad
+ b_v=\frac1{N_v}\sum_{i\in V}e_{v,i}.
+\end{equation}
+Der im Projekt verwendete \textbf{zweidimensionale Vektor-RMSE} lautet
+\begin{equation}
+ \mathrm{RMSE}_{2D}=\sqrt{\frac1{N_v}\sum_{i\in V}
+ \left[e_{u,i}^2+e_{v,i}^2\right]},\qquad
+ f_v=\frac{N_v}{N_\mathrm{Raster}}.
+\end{equation}
+Es gibt keinen zusätzlichen Faktor $1/2$ für die beiden Komponenten. Fehler ausgeschlossener Fenster gehen nicht in den RMSE ein; deshalb wird die Gültigkeitsrate zusätzlich berichtet.
+
+\begin{tabularx}{\linewidth}{rrrY}
+\toprule
+$u_0$ [px] & $v_0$ [px] & RMSE [px] & Gültige Fenster\\\midrule
+0 & 0 & 0,010386 & 20/20\\
+1 & $-2$ & 0,010386 & 20/20\\
+$-2$ & 1 & 0,010386 & 20/20\\
+0,20 & $-0,50$ & 0,044985 & 20/20\\
+1 & $-0,50$ & 0,029829 & 20/20\\\bottomrule
+\end{tabularx}
+Diese Werte wurden mit der geprüften Codebasis nachvollzogen: Bildform $(112,128)$, Seed 42, Standardgenerator, kein zusätzliches Rauschen, Fenster 40 px. Das Raster umfasst nur $4\times5=20$ Fenster pro Fall. Für $(0{,}20,-0{,}50)\px$ betragen die Biaswerte etwa $b_u=-0{,}03887\px$ und $b_v=-0{,}00470\px$.
+
+\code{quick_check()} verlangt für diese fünf Fälle mindestens 90\,\% gültige Vektoren und höchstens $0{,}10\px$ RMSE. Zusatzfälle prüfen die Ablehnung texturloser und periodischer Bilder sowie von Verschiebungen am oder außerhalb des Suchrands. Ein optionaler Sweep existiert; dessen vollständige Durchführung wird hier nicht behauptet.
+\keypoint{Ein RMSE von $0{,}045\px$ in einem synthetischen Test ist keine experimentelle Unsicherheit der Kerzen- oder Föhnmessung. Reale Unschärfe, Vibration, Papierbewegung und optische Geometrie sind damit nicht vollständig abgedeckt.}
+
+\pagechapter{Referenz-Selbstvergleich und unabhängige Kaltkontrolle}
+\source{\code{estimate_fields()} in \code{scripts/visualize_analysis.py}; Kontrollpaar \code{data/raw/static_f8_5ms_01}.}
+Die Vergleichsgrafik verwendet zwei Schätzungen mit identischem Algorithmus:
+\begin{equation}
+ F_\mathrm{ref}=\operatorname{estimate\_pair}(R,R),\qquad
+ F_\mathrm{mess}=\operatorname{estimate\_pair}(R,M).
+\end{equation}
+\subsection*{Was ist beim Selbstvergleich zu erwarten?}
+Bei identischen Bildern ist die wahre Verschiebung null. Der Vergleich zeigt das Nullverhalten des Schätzers und die Bereiche, in denen das Referenzbild überhaupt ausreichende Struktur bietet. Das Ergebnis wird tatsächlich berechnet; es wird nicht künstlich auf null gesetzt.
+
+Auch dann können kleine Restwerte entstehen. Der diskrete Autokorrelationspeak liegt meist bei null, aber die drei Stichproben entlang einer Achse müssen aufgrund endlicher Ausschnitte und der lokalen Normalisierung nicht perfekt symmetrisch sein. Der parabolische Fit kann deshalb einen kleinen Offset liefern. Texturarme oder mehrdeutige Bereiche bleiben ungültig.
+
+\subsection*{Was kann dieser Vergleich nicht prüfen?}
+Da zweimal dieselben gespeicherten Pixel verwendet werden, enthält dieser Test keine unabhängige zweite Aufnahme. Kamerarauschen zwischen Aufnahmen, mechanischer Drift oder zeitliche Beleuchtungsschwankungen werden damit nicht gemessen. Ein Selbstvergleich ist daher kein vollständiger Nachweis der experimentellen Genauigkeit.
+
+Für eine unabhängige Kaltkontrolle werden zwei getrennte Aufnahmen $R_1,R_2$ ohne Heizung benötigt:
+\begin{equation}
+ F_\mathrm{kalt}=\operatorname{estimate\_pair}(R_1,R_2).
+\end{equation}
+Im Projekt existiert ein solches Paar unter \code{static_f8_5ms_01}. Der historische Ordnername enthält f/8; laut Versuchsbericht wurde tatsächlich f/4 verwendet. Im ausgewählten inneren Musterbereich mit $100<x<1100$, $100<y<1250$ beträgt der mediane Verschiebungsbetrag beim Kerzen-Selbstvergleich 04 etwa $0{,}0081\px$ und beim separaten Kaltpaar etwa $0{,}0310\px$. Das sind Mediane von Beträgen, keine Standardabweichungen. Ein einzelnes Kaltpaar ersetzt keine Wiederholungsserie zur statistischen Unsicherheitsbestimmung.
+
+\subsection*{Wie lese ich die zweizeilige Grafik?}
+\begin{itemize}
+\item Oben: Referenzbild, geschätztes $u$, geschätztes $v$, Betrag und Vektoren des Selbstvergleichs.
+\item Unten: Messbild, $u$, $v$, Betrag und Vektoren relativ zu derselben Referenz.
+\item Die entsprechenden Karten beider Zeilen verwenden dieselben Farbgrenzen. Beide Vektorpanels liegen über dem Referenzbild.
+\item Graue Zellen markieren verworfene Korrelationen. Außerhalb des berechneten Rasters existiert ebenfalls keine Schätzung.
+\end{itemize}
+\speak{Oben prüfe ich das Nullverhalten mit identischen Bildern. Eine unabhängige Kaltmessung wäre ein anderer Test, weil sie Aufnahmeänderungen zwischen zwei Zeitpunkten mit erfasst.}
+
+\pagechapter{Reales Beispiel: Kerze, Bildpaar 04}
+\source{\code{data/raw/heated_f4_5ms_04}; Felder in \code{results/reference_comparison_2026-12-03/heated_f4_5ms_04}.}
+\begin{center}\includegraphics[width=.90\linewidth]{candle.pdf}\end{center}
+Die dargestellten Werte stammen aus dem gespeicherten Messfeld. Beide Komponenten verwenden dieselbe Skala von $-1$ bis $+1\px$. Die Form der Farbkarte folgt dem Korrelationsraster; es werden keine zusätzlichen unabhängigen Messpunkte interpoliert.
+
+\subsection*{Was ist in diesem Beispiel belegt?}
+Von 4524 Rasterpositionen sind 3990 gültig, entsprechend 88,2\,\%. Im inneren Musterbereich
+\begin{equation}
+ 100<x<1100,\qquad100<y<1250\quad[\mathrm{px}]
+\end{equation}
+sind alle 2900 Rasterpositionen gültig. Dort betragen die Mediane ungefähr
+\begin{equation}
+ \widetilde u=-0{,}147\px,\qquad
+ \widetilde v=+0{,}021\px,\qquad
+ \widetilde{|\mathbf d|}=0{,}163\px.
+\end{equation}
+Direkt oberhalb der Flamme treten in $u$ benachbarte Bereiche mit entgegengesetztem Vorzeichen auf. Diese Struktur ist mit Lichtablenkung durch eine warme Luftsäule vereinbar. Die lokale vertikale Bildverschiebung ist in diesem Beispiel deutlich schwächer. Daraus folgt nicht, dass die Luft selbst kaum aufsteigt: Bildverschiebungsrichtung und Strömungsrichtung sind verschiedene Größen.
+
+\subsection*{Welche Aussagen wären zu stark?}
+Eine eindeutige Temperaturverteilung oder Luftgeschwindigkeit lässt sich aus diesen Karten nicht ablesen. Der flächige Offset wurde nicht korrigiert. Die Flamme selbst, Gefäßkanten, Reflexionen und der untere verdeckte Bildbereich sind keine verlässlichen Interpretationszonen für die warme Luft über dem Muster.
+
+\textbf{Präsentationssatz:} Über der Flamme erkennen wir eine lokalisierte, gegenläufige horizontale Musterverschiebung. Diese Beobachtung ist mit einem refraktiven Warmluftsignal vereinbar.
+
+\pagechapter{Reales Beispiel: Föhn, Einzelaufnahme 01}
+\source{\code{data/raw/hairdryer_f4_5ms_01}; Felder in \code{results/reference_comparison_2026-12-03/hairdryer_f4_5ms_01_limit_2px}.}
+\begin{center}\includegraphics[width=.90\linewidth]{hairdryer.pdf}\end{center}
+Die Komponenten werden von $-2$ bis $+2\px$ dargestellt. Die Skala unterscheidet sich von der Kerzengrafik; die Farbstärken dürfen daher nicht ohne Berücksichtigung der Zahlen verglichen werden. Die Anzeigegrenze ist unabhängig vom Suchradius $r=4\px$.
+
+\subsection*{Beobachtung und überprüfbare Zahlen}
+4514 von 4524 Rasterpositionen sind gültig, etwa 99,8\,\%. Im gleichen inneren Musterbereich wie beim Kerzenbeispiel betragen die Mediane
+\begin{equation}
+ \widetilde u=+1{,}325\px,\qquad
+ \widetilde v=-0{,}127\px,\qquad
+ \widetilde{|\mathbf d|}=1{,}338\px.
+\end{equation}
+Bei $u$ liegt ein großer Teil des Bildes im positiven Bereich: Das Hintergrundmuster erscheint insgesamt überwiegend nach rechts verschoben. Zusätzlich existieren lokale räumliche Unterschiede.
+
+\subsection*{Warum ist die Interpretation schwieriger?}
+Eine großflächige Bildverschiebung kann neben Brechung auch durch Bewegung der Kamera, des Musters oder des Aufbaus entstehen. Der Föhn kann das Papier mechanisch bewegen. Der vorliegende Code entfernt weder einen globalen Versatz noch einen Medianvektor und führt keine Bildregistrierung durch. Ein zusätzlicher Kaltblasversuch wurde nicht dokumentiert.
+
+Als vereinfachtes Interpretationsmodell für kleine Beiträge gilt:
+\begin{equation}
+ \mathbf d_\mathrm{beobachtet}\approx
+ \mathbf d_\mathrm{refraktiv}+\mathbf d_\mathrm{mechanisch}+\boldsymbol\eta.
+\end{equation}
+Die Beiträge werden vom Programm nicht separat bestimmt. Auch ein hoher Gültigkeitsanteil erlaubt keine eindeutige Trennung. Eine Temperatur oder Luftgeschwindigkeit ist aus diesem Bildpaar nicht bestimmt.
+
+\pagechapter{Videopipeline: Messzeit und Wiedergabezeit}
+\source{\code{record()} und \code{process()} in \code{scripts/bos_video.py}; \code{sequence.json} und \code{processing.json}.}
+\subsection*{Aufnahme und Verarbeitung sind getrennt}
+\code{record()} speichert zuerst eine Kaltreferenz. Nach manueller Bestätigung entstehen die Messbilder als einzelne TIFF-Dateien mit Metadaten. Die BOS-Felder werden erst danach durch \code{process()} berechnet:
+\begin{equation}
+ F_i=\operatorname{estimate\_pair}(R,M_i).
+\end{equation}
+Jedes Bild verwendet \textbf{dieselbe Referenz}. Es wird nicht die Bewegung vom vorherigen zum nächsten warmen Bild geschätzt. Die Ausgabe ist deshalb keine Partikelverfolgung und keine Geschwindigkeitsberechnung aus aufeinanderfolgenden Bildern.
+
+Die relativen Aufnahmezeiten $t_i$ kommen aus \code{time.monotonic()} unmittelbar nach der Aufnahme. Sie sind Hostzeiten, keine Sensor- oder Hardware-Triggerzeitstempel. Dateipfad und Zeit stehen in \code{sequence.json}; \code{complete} kennzeichnet den abgeschlossenen Aufnahmevorgang. Ungültige Zeitfolgen und unvollständige Aufnahmen werden bei der Verarbeitung abgelehnt.
+
+\subsection*{Welches Messbild erscheint im MP4?}
+Für die Exportbildrate $f_\mathrm{out}$ werden Ausgabezeiten $\tau_k=k/f_\mathrm{out}$ erzeugt. Angezeigt wird das zuletzt verfügbare Sample:
+\begin{equation}
+ i(\tau)=\max\!\left(0,\operatorname{searchsorted}(t,\tau,\mathrm{right})-1\right).
+\end{equation}
+Vor dem ersten Sample verwendet der Code bereits Bild 0. Zwischen Messzeiten wird das letzte Bild gehalten; es wird kein neues Strömungsfeld zeitlich interpoliert.
+\begin{center}\includegraphics[width=\linewidth]{timeline.pdf}\end{center}
+\keypoint{Die Zeitleiste ist ein didaktisches Beispiel. Eine höhere Exportbildrate erzeugt mehr Videoframes, aber keine zusätzlichen unabhängigen Messungen. Im Videotitel bezeichnet \code{t} die Wiedergabezeit und \code{sample} die Zeit des verwendeten Messbilds.}
+
+\clearpage
+\subsection*{Tatsächlich gespeicherte Sequenzen}
+\begin{tabularx}{\linewidth}{Yrr}
+\toprule
+Eigenschaft & Kerze 01 & Föhn 04\\\midrule
+Roh-Messbilder, ohne Referenz & 51 & 50\\
+Ziel-Aufnahmebildrate & 10 fps & 5 fps\\
+Gemessene mittlere Bildrate & 5,1146 fps & 5,0132 fps\\
+Aufnahmedauer & ca. 10,0001 s & ca. 10,0001 s\\
+Exportbildrate & 10 fps & 5 fps\\
+MP4-Frames & 101 & 51\\
+MP4-Dauer & 10,1 s & 10,2 s\\
+Gezeigte Komponente & $u$ & $u$\\
+Feste Komponentenskala & $\pm1\px$ & $\pm2\px$\\\bottomrule
+\end{tabularx}
+Die erste Tabellenzeile bezeichnet \textbf{Roh-Messbilder}; die Referenz ist jeweils zusätzlich gespeichert. Die mittlere tatsächliche Aufnahmebildrate wird aus den Messzeiten berechnet:
+\begin{equation}
+ f_\mathrm{mess}=\frac{N-1}{t_{N-1}-t_0}.
+\end{equation}
+Die Anzahl der Exportframes und die Exportdauer sind
+\begin{equation}
+ N_\mathrm{out}=\left\lceil T f_\mathrm{out}\right\rceil,\qquad
+ T_\mathrm{out}=\frac{N_\mathrm{out}}{f_\mathrm{out}}.
+\end{equation}
+Da $T$ geringfügig über zehn Sekunden liegt, entsteht beim Aufrunden jeweils ein zusätzlicher Frame. Das erklärt 10,1 s bei der Kerze und 10,2 s beim Föhn. Die Aufnahmegeschwindigkeit war bei der Kerze etwa 5,11 fps, obwohl 10 fps angefordert wurden.
+
+\subsection*{Was zeigen die beiden Videoseiten?}
+Links ist das gedrehte Kamerabild zu sehen. Rechts wird die ausgewählte Komponente in Graustufen gezeigt: negative Werte dunkel, positive hell, null mittleres Grau. Ungültige Zellen sind maskiert; eine weiße maskierte Fläche darf nicht automatisch als positiver Extremwert gelesen werden.
+
+Die MP4 wird mit H.264 kodiert. Für numerische Auswertungen dienen weiterhin TIFF- und NPZ-Dateien. Die Videokarte wird auf die gesamte Bildgröße aufgespannt; die Schätzungen stammen jedoch von Fensterzentren mit Suchrand. Für genaue räumliche Überlagerungen sind die gespeicherten \code{x_px}, \code{y_px} und die PNG-Auswertung mit korrekter Rasterausdehnung maßgeblich.
+
+\textbf{Dateien auseinanderhalten:} \code{heated_f4_5ms_04} ist das Kerzen-\emph{Bildpaar}. Die Kerzen-\emph{Sequenz} heißt \code{video_f4_5ms_01}. \code{video_hairdryer_04} ist eine andere Aufnahme als das Föhn-Bildpaar 01.
+\speak{Das Video zeigt die zeitliche Veränderung der Hintergrundverschiebung relativ zur Kaltreferenz. Die Auswertung erfolgt offline. Aufnahmebildrate und Exportbildrate werden getrennt angegeben.}
+
+\pagechapter{Funktionslandkarte und reproduzierbare Befehle}
+Die Funktionen lassen sich nach ihrer fachlichen Verantwortung erklären. Für einen Vortrag sind die sechs hervorgehobenen Auswertungsfunktionen wichtiger als jeder einzelne Treiberaufruf.
+\begin{tabularx}{\linewidth}{p{.42\linewidth}Y}
+\toprule
+Funktion / Datei & Aufgabe\\\midrule
+\code{configure_camera()}\\\code{scripts/capture.py} & Belichtung, Gain, RGB8 und Bildfläche konfigurieren.\\
+\code{capture_pair()} / \code{record()} & Zwei Aufnahmen bzw. eine zeitgestempelte Bildsequenz erfassen.\\
+\code{write_frame()}, \code{read_frame()}\\\code{src/bos/io.py} & TIFF und Metadaten speichern bzw. gemeinsam überprüfen und einlesen.\\
+\textbf{\code{to_gray01()}}\\\code{scripts/analyze.py} & Gewichtete Grauwertbildung und Skalierung durch 255.\\
+\textbf{\code{estimate_pair()}}\\\code{src/bos/correlation.py} & Raster erzeugen, Vorlagen/Suchregionen ausschneiden, Fensterschätzung wiederholen.\\
+\textbf{\code{_ncc_scores()}} & ZNCC-Karte mit FFT-Korrelation und lokalen Energien berechnen.\\
+\textbf{\code{_estimate_window()}} & Peak finden, Kriterien prüfen und Komponenten zurückgeben.\\
+\textbf{\code{_subpixel_offset()}} & Scheitelposition der axialen Drei-Punkt-Parabel bestimmen.\\
+\textbf{\code{score_known_shift()}}\\\code{src/bos/metrics.py} & Bias, Vektor-RMSE und Gültigkeitsrate für bekannte Sollwerte berechnen.\\
+\code{estimate_fields()}, \code{plot_analysis()} & Referenz-Selbsttest und Messung berechnen bzw. gemeinsam anzeigen.\\
+\code{process()}\\\code{scripts/bos_video.py} & Sequenzfelder gegen feste Referenz berechnen und als MP4 exportieren.\\\bottomrule
+\end{tabularx}
+\subsection*{Zusammenspiel als Pseudocode}
+\begin{lstlisting}[language=Python]
+reference, measurement = read_and_prepare_images()
+for top, left in reference_grid:
+    template = reference_window(top, left)
+    search = measurement_search_region(top, left)
+    scores = normalized_cross_correlation(template, search)
+    peak = find_and_check_peak(scores)
+    u, v = refine_peak_with_two_parabolic_fits(peak)
+    store_components_quality_and_validity(u, v)
+\end{lstlisting}
+Dies ist erklärender Pseudocode; die echten Namen stehen in der Tabelle. Verworfene Fenster erhalten fehlende Komponenten, während die Auswertung weiterläuft.
+
+\clearpage
+\subsection*{Befehle für die vorhandenen Daten}
+Alle Beispiele werden aus dem Projektverzeichnis gestartet. Jedes Ausgabeziel muss neu sein. Die Beispiele verändern keine Rohaufnahmen.
+\begin{lstlisting}[language=bash]
+source .venv/bin/activate
+export PYTHONPATH="$PWD/src"
+export MPLBACKEND=Agg
+export MPLCONFIGDIR=/tmp/bos-matplotlib
+\end{lstlisting}
+\textbf{Kerzenpaar 04: Referenz-Selbsttest und Messung gemeinsam}
+\begin{lstlisting}[language=bash]
+python scripts/visualize_analysis.py \
+  data/raw/heated_f4_5ms_04/reference \
+  data/raw/heated_f4_5ms_04/moving \
+  --rotate-cw 90 --window 40 --limit-px 1 \
+  --arrow-scale 40 --stride 3 \
+  --title "Kerze: Bildpaar 04" \
+  --output-dir results/kerze_04_lernbeispiel_neu
+\end{lstlisting}
+Erzeugt \code{analysis.png}, \code{reference_field.npz}, \code{measurement_field.npz} und \code{analysis.json}. Die Rotation bezieht sich hier auf die originalen Rohbilder.
+
+\textbf{Föhnvideo 04 aus gespeicherten Rohbildern neu erzeugen}
+\begin{lstlisting}[language=bash]
+python scripts/bos_video.py process \
+  data/raw/video_hairdryer_04 \
+  results/foehn_04_lernbeispiel_neu \
+  --rotate-cw 90 --window 40 \
+  --component u --limit-px 2 --fps 5
+\end{lstlisting}
+Die Ausgabe enthält ein Verzeichnis \code{fields/}, die Einstellungen \code{processing.json} und \code{bos.mp4}. Die gemessenen Zeitstempel bleiben für die Bildauswahl maßgeblich.
+
+\textbf{Softwareprüfungen ausführen}
+\begin{lstlisting}[language=bash]
+python scripts/validate.py
+PYTHONPATH=src:scripts python -m unittest discover -s tests
+\end{lstlisting}
+Die drei zusätzlichen Tests in \code{tests/test_visualize_analysis.py} prüfen die Referenzschätzung, gemeinsame Skalen und Maskierung sowie den Export gedrehter Felder einschließlich des Überschreibschutzes. Sie ergänzen die synthetischen Korrelationstests, ersetzen aber keine experimentelle Kalibrierung.
+
+\pagechapter{Kurzvortrag: Software in drei Folien erklären}
+\subsection*{Folie 1: Von der Kamera zum Grauwertbild}
+\textbf{Auf die Folie:} Referenzaufnahme $\rightarrow$ Messaufnahme $\rightarrow$ Rotation und Grauwertbildung $\rightarrow$ BOS-Auswertung $\rightarrow$ Ergebnis.
+
+\textbf{Sprechtext:} Zuerst nehmen wir das Punktmuster ohne eingeschaltete Wärmequelle auf. Danach folgt die Messung. Das Skript speichert beide Bilder mit Metadaten. Da die Kamera seitlich montiert war, drehen wir die Bilder um 90 Grad im Uhrzeigersinn. Anschließend werden sie mit derselben Vorschrift in Graustufen umgewandelt und auf den Bereich null bis eins skaliert. Damit liegen vergleichbare Eingabedaten für die Auswertung vor.
+
+\textbf{Funktionen nennen:} \code{capture_pair()}, \code{read_frame()}, \code{to_gray01()}.
+
+\subsection*{Folie 2: Lokale Musterverschiebung mit ZNCC}
+\textbf{Auf die Folie:} $40\times40$ px Vorlage, $48\times48$ px Suchbereich, $9\times9$ Korrelationswerte und die ZNCC-Formel.
+
+\textbf{Sprechtext:} Die Funktion \code{estimate_pair} legt ein Raster über das Referenzbild. Für jedes Fenster suchen wir im Messbild nach der ähnlichsten Musterstruktur. Die normierte Kreuzkorrelation berücksichtigt den lokalen Mittelwert und den Kontrast. Der Suchradius beträgt vier Pixel je Richtung. Die Position des Korrelationsmaximums liefert zunächst eine Verschiebung in ganzen Pixeln. Unzureichende oder mehrdeutige Ergebnisse werden verworfen.
+
+\textbf{Funktionen nennen:} \code{estimate_pair()}, \code{_ncc_scores()}, \code{_estimate_window()}.
+
+\subsection*{Folie 3: Subpixel-Schätzung und überprüfbare Ergebnisse}
+\textbf{Auf die Folie:} Drei-Punkt-Parabel, $u,v$ und Betrag in Pixeln, Gültigkeitsmaske, synthetischer Test mit bekannter Verschiebung.
+
+\textbf{Sprechtext:} Mit einer Parabel durch den Peak und seine beiden Nachbarwerte verfeinern wir die Position entlang jeder Achse. So schätzen wir auch Bruchteile eines Pixels. Wir speichern die Komponenten und ihre Gültigkeit. Ein synthetischer Test mit vorgegebenem Versatz überprüft das Verfahren; im gezeigten Testfall beträgt der Vektor-RMSE ungefähr 0,045 Pixel. Bei den realen Bildern zeigen die Farben und Pfeile die scheinbare Musterverschiebung. Temperatur und Luftgeschwindigkeit werden daraus nicht direkt bestimmt.
+
+\textbf{Funktionen nennen:} \code{_subpixel_offset()}, \code{score_known_shift()}, \code{plot_analysis()}.
+
+\keypoint{\textbf{Eigenleistung konkret beschreiben:} Eine passende Formulierung entsprechend dem tatsächlichen Arbeitsanteil ist: Die Kameraanbindung sowie Teile der Visualisierung und Tests wurden KI-gestützt umgesetzt. Die mathematischen Grundlagen und den technischen Hintergrund habe ich selbst erarbeitet. Entscheidend ist, die verwendeten Formeln und Entscheidungen fachlich erklären zu können.}
+
+\pagechapter{Typische Rückfragen und fachlich präzise Antworten}
+\textbf{Warum nicht einfach Messbild minus Referenzbild?}\\
+Die Differenz ist eine Intensitätsänderung und liefert nicht direkt eine eindeutige Verschiebungsrichtung oder -länge. Die Korrelation sucht dagegen die Position einer wiedererkennbaren lokalen Struktur.
+
+\textbf{Warum viele Fenster statt einer Korrelation über das ganze Bild?}\\
+Ein einziges Fenster beschreibt vor allem einen allgemeinen Versatz. Viele lokale Fenster erlauben ein räumlich veränderliches Verschiebungsfeld. Kleine Fenster bieten mehr Ortsauflösung, benötigen aber ausreichend eindeutige Textur.
+
+\textbf{Bedeutet ein 20-px-Raster eine räumliche Auflösung von 20 px?}\\
+Es ist der Abstand der Schätzpositionen. Jede Schätzung beruht auf einem 40-px-Fenster, und Nachbarfenster sind überlappend und damit nicht unabhängig.
+
+\textbf{Wieso kann man einen Viertelpixel schätzen?}\\
+Ein physikalisch kontinuierlicher Versatz verändert die diskret gemessenen Grauwerte und damit die Form des Korrelationspeaks. Die angenommene lokale Parabel erlaubt eine Zwischenposition; ihre Genauigkeit muss separat validiert werden.
+
+\textbf{Warum sind beim identischen Referenzbild nicht alle Werte exakt null?}\\
+Endliche Fenster und lokale Normalisierung können asymmetrische Nachbarwerte um den diskreten Peak erzeugen. Der parabolische Fit liefert dann kleine Restwerte. Außerdem werden texturarme Bereiche weiterhin verworfen.
+
+\textbf{Bedeuten 99,8\,\% gültige Vektoren eine Genauigkeit von 99,8\,\%?}\\
+Nein. Die Zahl beschreibt den Anteil akzeptierter Korrelationen. Eine mechanische Bildverschiebung kann ebenfalls sehr gut korrelieren.
+
+\textbf{Zeigen die Pfeile, in welche Richtung die warme Luft strömt?}\\
+Sie zeigen die scheinbare Verschiebung des Hintergrundmusters. Die Richtung der Lichtablenkung hängt von den Brechungsindexgradienten ab und ist keine direkte Strömungsgeschwindigkeit.
+
+\textbf{Was bedeutet die Farbgrenze von 2 px?}\\
+Es ist eine feste Anzeigegrenze. Die tatsächlichen Werte können kleiner oder größer sein. Außerhalb des Bereichs sättigen die Farben; die gespeicherten Zahlen werden nicht abgeschnitten.
+
+\textbf{Warum ist das Föhnfeld insgesamt nach rechts verschoben?}\\
+Die Aufnahme enthält einen allgemeinen Versatz. Refraktion und mechanische Bewegung können beitragen; ohne zusätzliche Kontrollen ist ihr Anteil nicht eindeutig getrennt.
+
+\textbf{Sind 10 Export-fps zehn Messungen pro Sekunde?}\\
+Nur wenn die Aufnahme tatsächlich zehn unabhängige Messbilder pro Sekunde liefert. Beim Kerzenvideo waren es etwa 5,11; der Export hält vorhandene Samples zwischen den Messzeitpunkten.
+
+\pagechapter{Grenzen, Quellen und verwendete Bezeichnungen}
+\subsection*{Was dieses Projekt nachweist und was offen bleibt}
+Die Softwarepipeline erfasst Bilddaten, schätzt lokale Verschiebungen mit nachvollziehbaren Kriterien und erzeugt überprüfbare Felder und Visualisierungen. Bekannte synthetische Translationen werden in den getesteten Fällen mit kleinen Fehlern wiedergefunden. Die Kerzenbilder zeigen lokalisierte Strukturen, die mit einem refraktiven Warmluftsignal vereinbar sind.
+
+Eine vollständige experimentelle Unsicherheitsanalyse fehlt. Der genaue Kameratyp, Sensorpixelabstand und die Brennweite sind für die Endmessung in den Unterlagen nicht konsistent belegt. Der Nutzer bestätigte 47 cm Messabstand gegenüber 90 cm ursprünglichem Entwurfsabstand. Die Teilabstände zwischen Kamera, Wärmequelle und Hintergrund sind nicht verifiziert. Es gibt keine globale Bewegungskorrektur, keine Mehrpass-Auswertung und keine Temperatur- oder Dichteinversion.
+
+\textbf{Sinnvolle Erweiterungen:} wiederholte Kaltaufnahmen, fester montierter Hintergrund, Kaltblasversuch beim Föhn, protokollierte Geometrie und Kameraidentität sowie eine kontrollierte bekannte reale Bildverschiebung. Erst mit geeigneter Geometrie, Annahmen und Kalibrierung ließen sich weitergehende physikalische Größen untersuchen.
+
+\subsection*{Primäre Projektquellen}
+\begin{itemize}
+\item \textbf{[P1]} Quellcode der Revision \code{1f66966}: insbesondere \code{src/bos/correlation.py}, \code{metrics.py}, \code{synthetic.py}, \code{io.py} sowie die in den Abschnitten genannten Skripte.
+\item \textbf{[P2]} \code{reports/experiment_report_2026-11-27.txt}: Versuchsablauf und Grenzen. Historische Angaben wurden mit aktuellen Feldern abgeglichen.
+\item \textbf{[P3]} Lokale \code{frame.json}, \code{sequence.json}, \code{processing.json}, gespeicherte NPZ-Felder und die Nutzerangabe zum tatsächlichen 47-cm-Abstand.
+\end{itemize}
+\subsection*{Fachliteratur und Bibliotheksdokumentation}
+\begin{itemize}
+\item \textbf{[L1]} Raffel, M. (2015): \emph{Background-oriented schlieren (BOS) techniques}. Experiments in Fluids 56, 60. DOI: \href{https://doi.org/10.1007/s00348-015-1927-5}{10.1007/s00348-015-1927-5}. Physikalischer Zusammenhang in Abschnitt 1 dieser Unterlage; lokal unter \code{docs/s00348-015-1927-5.pdf} vorhanden.
+\item \textbf{[L2]} SciPy-Dokumentation: \href{https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.correlate.html}{\code{scipy.signal.correlate}} und \href{https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.maximum_filter.html}{\code{scipy.ndimage.maximum_filter}}. Die konkrete Verwendung und alle Schwellenwerte stammen aus [P1].
+\end{itemize}
+\subsection*{Kurzes Symbolverzeichnis}
+\begin{tabularx}{\linewidth}{lY}
+\toprule
+$L,s,r$ & Fensterkante, Rasterabstand, Suchradius in Pixeln.\\
+$T,S_q,C(q)$ & Vorlage, Kandidatenfenster, dimensionslose ZNCC.\\
+$u,v,|\mathbf d|$ & Horizontale und vertikale Verschiebung sowie Betrag in Pixeln.\\
+$\delta_x,\delta_y$ & Subpixelkorrekturen zur ganzzahligen Peakposition.\\
+$t_i,\tau_k$ & Aufnahmezeit des Samples und Wiedergabezeit des Exportframes in Sekunden.\\\bottomrule
+\end{tabularx}
+\end{document}
